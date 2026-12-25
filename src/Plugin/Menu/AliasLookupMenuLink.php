@@ -1,156 +1,143 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Drupal\yse_menu_plugins\Plugin\Menu;
 
 use Drupal\Core\Menu\MenuLinkDefault;
 use Drupal\Core\Menu\StaticMenuLinkOverridesInterface;
 use Drupal\Core\Url;
 use Drupal\path_alias\AliasManagerInterface;
-use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\Route;
 
-# route_name - used for internal links. The route name that the link points to. If this is not set, the url key must be set.
-
+/**
+ * A menu link that finds its page by URL alias.
+ *
+ * The alias can have placeholders, which are filled with parts of the address
+ * of the current page. The link is set up in its route_parameters:
+ * - _name: The link text.
+ * - _path: The alias, such as '/canopy/{pub_year}/bookshelf'.
+ * - _options: (optional) Where the placeholders get their values, such as
+ *   ['parameters' => ['pub_year' => ['uri_segment' => 2]]].
+ */
 class AliasLookupMenuLink extends MenuLinkDefault {
-  protected $configuration;
-  protected $pluginId;
-  protected $pluginDefinition;
-  protected $staticOverride;
-  protected $alias_options;
-  protected $aliasManager;
 
-
-  public function __construct(array $configuration, $plugin_id, $plugin_definition, StaticMenuLinkOverridesInterface $static_override, AliasManagerInterface $alias_manager) {
-    parent::__construct($configuration, $plugin_id, $plugin_definition, $static_override, $alias_manager);
-    $this->configuration = $configuration;
-    $this->pluginId = $plugin_id;
-    $this->pluginDefinition = $plugin_definition;
-    $this->staticOverride = $static_override;
-    $this->aliasManager = $alias_manager;
+  /**
+   * Constructs an AliasLookupMenuLink.
+   */
+  public function __construct(
+    array $configuration,
+    $plugin_id,
+    $plugin_definition,
+    StaticMenuLinkOverridesInterface $static_override,
+    protected AliasManagerInterface $aliasManager,
+    protected RequestStack $requestStack,
+  ) {
+    parent::__construct($configuration, $plugin_id, $plugin_definition, $static_override);
   }
 
-  public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition) {
-    return new static(
-      $configuration,
-      $plugin_id,
-      $plugin_definition,
-      $container->get('menu_link.static.overrides'),
-      $container->get('path_alias.manager')
-    );
-  }
-
+  /**
+   * {@inheritdoc}
+   */
   public function getTitle() {
-    $aliasconfig = $this->pluginDefinition['route_parameters'];
-    if (!empty($aliasconfig) && array_key_exists('_name', $aliasconfig)) {
-      return $this->t($aliasconfig['_name']);
-    }
-    else {
-      return $this->t('Aliased Link');
-    }
+    $name = $this->pluginDefinition['route_parameters']['_name'] ?? NULL;
+    // The link text comes from a module's YAML file.
+    // phpcs:ignore Drupal.Semantics.FunctionT.NotLiteralString
+    return $name === NULL ? $this->t('Aliased Link') : $this->t($name);
   }
 
+  /**
+   * {@inheritdoc}
+   */
   public function getUrlObject($title_attribute = TRUE) {
-    $aliasconfig = $this->pluginDefinition['route_parameters'];
-    $aliasoptarr = $this->pluginDefinition['options'];
-    //process the 'parameters' from the '_options' array
-    //these would become their own plugins w manager in future
-    //gives us something like ['parameters' => ['pub_year' => '2023']]
-    $aliasparams =
-      array_key_exists('_options', $aliasconfig)
-      ? array_map([$this, 'dispatchParamGetters'], $aliasconfig['_options'])
-      : [];
-    //make a false route to do path swaps on
-    $aliaspath = $this->assembleAliasPath($aliasconfig['_path'], $aliasparams);
-    //find a node with the assembled/populated path
-    $aliasnode = $this->aliasManager->getPathByAlias($aliaspath);
-    //getPathByAlias fails by returning the input so lets test
-    list($emptyness, $nodestr, $urlgennid) = explode('/', $aliasnode);
-    if (empty($urlgennid) || !is_numeric($urlgennid)) {
-      $gennedurl = Url::fromUri('base:' . $aliasnode);
+    $config = $this->pluginDefinition['route_parameters'];
+    $options = $this->pluginDefinition['options'];
+    // Gives something like ['parameters' => ['pub_year' => '2023']].
+    $values = array_map($this->dispatchParamGetters(...), $config['_options'] ?? []);
+    $alias = $this->assembleAliasPath($config['_path'], $values);
+    // This returns the alias itself if nothing has it.
+    $path = $this->aliasManager->getPathByAlias($alias);
+    // If the alias does not belong to a node, link to the address itself. A
+    // view, a redirect or another kind of page may be there.
+    if (preg_match('#^/node/(\d+)$#', $path, $matches)) {
+      return new Url('entity.node.canonical', ['node' => $matches[1]], $options);
     }
-    else {
-      $gennedurl = new Url('entity.node.canonical', ['node' => $urlgennid], $aliasoptarr);
-    }
-    return $gennedurl;
+    return Url::fromUri('base:' . $alias, $options);
   }
 
+  /**
+   * {@inheritdoc}
+   */
   public function getCacheMaxAge() {
+    // The link depends on the address of the current page.
     return 0;
   }
 
+  /**
+   * {@inheritdoc}
+   */
   public function getCacheContexts() {
     return [];
   }
 
-  protected function dispatchParamGetters($a) {
-    // assuming single arg!
-    $reformed = [];
-    foreach ($a as $param => $funcpair) {
-      //assuming param_as_key => [action_as_key => value]
-      // now
-      $funct = key($funcpair);
-      $value = $funcpair[$funct];
-      switch ($funct) {
-        case 'uri_segment':
-          $parampair = $this->setParametersByUri($param, $value);
-          $reformed[$param] = $parampair[$param];
-        case 'field_value':
-          //\Drupal::messenger()->addMessage($this->t('no func yet for param %p', ['%p' => $funct]));
-          break;
-        default:
-          //report no match
-          //\Drupal::messenger()->addMessage($this->t('no_match for param %p', ['%p' => $funct]));
-          return FALSE;
+  /**
+   * Gets the values of placeholders.
+   *
+   * @param array $params
+   *   For each placeholder, an action and its argument, such as
+   *   ['pub_year' => ['uri_segment' => 2]].
+   *
+   * @return array
+   *   The values, keyed by placeholder. Placeholders with an unknown action are
+   *   left out.
+   */
+  protected function dispatchParamGetters(array $params): array {
+    $values = [];
+    foreach ($params as $param => $action) {
+      if (key($action) === 'uri_segment') {
+        $values += $this->setParametersByUri($param, (int) $action['uri_segment']);
       }
     }
-    return $reformed;
-  }
-  protected function setParametersByUri($param, $idx, $pairs = []) {
-    $segments = array_filter(explode('/', \Drupal::request()->getRequestUri()));
-    if (!empty($segments) && $segments[$idx]) {
-      #'2023', fit that into _path via Route and getNidFromAlias()
-      $pairs[$param] = $segments[$idx];
-      return $pairs;
-    }
-    else {
-      return [$param => NULL];
-    }
+    return $values;
   }
 
-  protected function assembleAliasPath($pathtpl, $pathparams) {
-    #use the Route object to properly swap the _path placeholders
-    $routeparams = !empty($pathparams) && array_key_exists('parameters', $pathparams)
-      ? $pathparams['parameters'] : [];
-    $route = new Route($pathtpl);
-    $route->setDefaults($routeparams);
-    $route->setoptions($pathparams);
-    $name = 'nope';
-    $path = $this->getInternalPathFromRoute($name, $route, $routeparams);
+  /**
+   * Gets the value of a placeholder from the address of the current page.
+   *
+   * @param string $param
+   *   The placeholder.
+   * @param int $idx
+   *   The part of the address to use. The first part is 1.
+   *
+   * @return array
+   *   The value keyed by placeholder, or NULL if the address is too short.
+   */
+  protected function setParametersByUri(string $param, int $idx): array {
+    // The path leaves out the query string.
+    $segments = explode('/', $this->requestStack->getCurrentRequest()->getPathInfo());
+    return [$param => ($segments[$idx] ?? '') ?: NULL];
+  }
+
+  /**
+   * Fills the placeholders of an alias.
+   *
+   * @param string $template
+   *   The alias with placeholders.
+   * @param array $values
+   *   An array with the values under 'parameters', keyed by placeholder.
+   *
+   * @return string
+   *   The alias. Placeholders without a value are left empty.
+   */
+  protected function assembleAliasPath(string $template, array $values): string {
+    $parameters = $values['parameters'] ?? [];
+    $path = '';
+    // The route compiler splits the alias into tokens, last one first.
+    foreach ((new Route($template))->compile()->getTokens() as $token) {
+      $path = $token[1] . ($token[0] === 'variable' ? $parameters[$token[3]] ?? '' : '') . $path;
+    }
     return $path;
   }
 
-  protected function assembleAliasByFieldValue() {
-    // no-op rn
-  }
-  protected function getInternalPathFromRoute(string $name, Route $route, array $parameters = [], array &$query_params = []) {
-    $compiledRoute = $route->compile();
-    return $this->generateInternalPath($compiledRoute->getVariables(), $compiledRoute->getTokens(), $parameters);
-  }
-
-  protected function generateInternalPath(array $variables, array $tokens, array $parameters) {
-    $variables = array_flip($variables);
-    $url = '';
-    //using params to fill, not grokking variables enough yet to get a roundtrip.
-    $swaptokens = $tokens;
-    foreach ($swaptokens as $token) {
-      if ('variable' === $token[0]) {
-        $url = $token[1] . $parameters[$token[3]] . $url;
-      }
-      else {
-        // Static text
-        $url = $token[1] . $url;
-      }
-    }
-    return $url;
-  }
 }

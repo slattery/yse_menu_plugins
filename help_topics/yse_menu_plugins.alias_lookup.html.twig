@@ -1,0 +1,28 @@
+---
+label: 'Defining a menu link that follows the current page'
+top_level: true
+---
+<h2>{% trans %}Goal{% endtrans %}</h2>
+<p>{% trans %}Define a menu link in a module that takes part of its address from the page being read. For example, a <em>Bookshelf</em> link that goes to <em>/canopy/2024/bookshelf</em> on the pages of the 2024 issue.{% endtrans %}</p>
+<h2>{% trans %}Steps{% endtrans %}</h2>
+<ol>
+  <li>{% trans %}In your module's <em>.links.menu.yml</em> file, add a link that uses the alias lookup class:{% endtrans %}
+<pre><code>my_module.bookshelf:
+  menu_name: main
+  class: Drupal\yse_menu_plugins\Plugin\Menu\AliasLookupMenuLink
+  route_parameters:
+    _name: 'Bookshelf'
+    _path: '/canopy/{pub_year}/bookshelf'
+    _options:
+      parameters:
+        pub_year:
+          uri_segment: 2</code></pre>
+  </li>
+  <li>{% trans %}In <em>_name</em>, enter the link text.{% endtrans %}</li>
+  <li>{% trans %}In <em>_path</em>, enter the URL alias to link to, with placeholders in braces.{% endtrans %}</li>
+  <li>{% trans %}For each placeholder, set <em>uri_segment</em> to the part of the current address to use. In <em>/canopy/2024</em>, part 1 is <em>canopy</em> and part 2 is <em>2024</em>.{% endtrans %}</li>
+  <li>{% trans %}Clear the site's caches.{% endtrans %}</li>
+</ol>
+<h2>{% trans %}Where the link goes{% endtrans %}</h2>
+<p>{% trans %}If a node has the alias, the link goes to that node, and only shows to people who can view it. Otherwise it goes to the address itself, whether or not there is a page.{% endtrans %}</p>
+<p>{% trans %}The link does not check what it takes from the address. On <em>/about/team</em>, the link above goes to <em>/canopy/team/bookshelf</em>. Limit the menu block to the pages where the links make sense.{% endtrans %}</p>

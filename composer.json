@@ -1,6 +1,10 @@
 {
   "name": "slattery/yse_menu_plugins",
-  "description": "d10 Menu Plugins",
+  "description": "Provides menu links that find their page by URL alias, using part of the address of the current page.",
   "type": "drupal-custom-module",
-  "license": "GPL-2.0-or-later"
+  "license": "GPL-2.0-or-later",
+  "require": {
+    "php": ">=8.3",
+    "drupal/core": "^11.5"
+  }
 }

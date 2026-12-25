@@ -1,6 +1,9 @@
-name: YSE Menu Plugins
+name: 'YSE Menu Plugins'
 type: module
-description: Plugins for menus
-core_version_requirement: '^9 || ^10'
-package: YSE WebOps
-
+description: 'Provides menu links that find their page by URL alias, using part of the address of the current page.'
+package: 'YSE WebOps'
+version: v3.0.0
+core_version_requirement: ^11.5
+dependencies:
+  - drupal:node
+  - drupal:path_alias
