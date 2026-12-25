@@ -126,6 +126,29 @@ class AliasLookupMenuLinkTest extends KernelTestBase {
   }
 
   /**
+   * Tests that the link goes to the address itself if no content has the alias.
+   */
+  public function testMissingAlias(): void {
+    // The year must not be read as the ID of a node, so use one that exists.
+    $url = $this->getLinkUrl('/canopy/1', '/canopy/{pub_year}/bookshelf', options: ['fragment' => 'top']);
+    $this->assertFalse($url->isRouted());
+    $this->assertSame('/canopy/1/bookshelf#top', $url->toString());
+    $this->assertTrue($url->access());
+
+    // A path with a single part.
+    $this->assertSame('/issues', $this->createLink(['_path' => '/issues'])->getUrlObject()->toString());
+  }
+
+  /**
+   * Tests an alias that belongs to something other than a node.
+   */
+  public function testAliasOfOtherPage(): void {
+    // The ID of the user must not be read as the ID of a node.
+    $this->createAlias('/user/1', '/canopy/2022');
+    $this->assertSame('/canopy/2022', $this->getLinkUrl('/canopy/2022', '/canopy/{pub_year}')->toString());
+  }
+
+  /**
    * Tests pages whose address does not hold a year.
    */
   public function testPageWithoutYear(): void {

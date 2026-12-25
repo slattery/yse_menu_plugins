@@ -60,15 +60,12 @@ class AliasLookupMenuLink extends MenuLinkDefault {
     $aliaspath = $this->assembleAliasPath($aliasconfig['_path'], $aliasparams);
     //find a node with the assembled/populated path
     $aliasnode = $this->aliasManager->getPathByAlias($aliaspath);
-    //getPathByAlias fails by returning the input so lets test
-    list($emptyness, $nodestr, $urlgennid) = explode('/', $aliasnode);
-    if (empty($urlgennid) || !is_numeric($urlgennid)) {
-      $gennedurl = Url::fromUri('base:' . $aliasnode);
+    // If the alias does not belong to a node, link to the address itself. A
+    // view, a redirect or another kind of page may be there.
+    if (preg_match('#^/node/(\d+)$#', $aliasnode, $matches)) {
+      return new Url('entity.node.canonical', ['node' => $matches[1]], $aliasoptarr);
     }
-    else {
-      $gennedurl = new Url('entity.node.canonical', ['node' => $urlgennid], $aliasoptarr);
-    }
-    return $gennedurl;
+    return Url::fromUri('base:' . $aliaspath, $aliasoptarr);
   }
 
   public function getCacheMaxAge() {
