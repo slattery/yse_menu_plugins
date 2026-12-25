@@ -108,6 +108,14 @@ class AliasLookupMenuLinkTest extends KernelTestBase {
   }
 
   /**
+   * Tests that the number of the part can be quoted in the YAML file.
+   */
+  public function testQuotedSegment(): void {
+    $quoted = ['parameters' => ['pub_year' => ['uri_segment' => '2']]];
+    $this->assertSame('/canopy/2024', $this->getLinkUrl('/canopy/2024', '/canopy/{pub_year}', $quoted)->toString());
+  }
+
+  /**
    * Tests that a link to unpublished content is not accessible.
    */
   public function testLinkToUnpublishedNode(): void {

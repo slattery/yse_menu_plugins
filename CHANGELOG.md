@@ -42,9 +42,10 @@ Check these before updating:
   the node with the same ID.
 - Links that do not go to a node now keep their options, such as a fragment or a
   CSS class.
-- The constructor of `AliasLookupMenuLink` has a new `$requestStack` argument,
-  and the empty `assembleAliasByFieldValue()` method is gone. This only matters
-  to classes that extend it.
+- For classes that extend `AliasLookupMenuLink`: the constructor has a new
+  `$requestStack` argument, `create()` is inherited from core, methods have
+  types, and `assembleAliasByFieldValue()`, `getInternalPathFromRoute()` and
+  `generateInternalPath()` are gone.
 
 ### Fixed
 
