@@ -59,7 +59,7 @@ class MenuAccessTest extends KernelTestBase {
     $this->menu->save();
     $this->link = MenuLinkContent::create([
       'title' => 'Test',
-      'link' => ['uri' => 'internal:/admin/config'],
+      'link' => ['uri' => 'internal:/admin/reports/status'],
       'menu_name' => 'test',
     ]);
     $this->link->save();
@@ -77,6 +77,36 @@ class MenuAccessTest extends KernelTestBase {
         $this->assertFalse($entity->access($operation, $visitor));
       }
     }
+  }
+
+  /**
+   * Tests that menu administrators can view menus and their labels.
+   */
+  public function testViewMenu(): void {
+    $admin = $this->createUser(['administer menu']);
+    $visitor = $this->createUser();
+    $this->assertTrue($this->menu->access('view', $admin));
+    $this->assertFalse($this->menu->access('view', $visitor));
+    $this->assertTrue($this->menu->access('view label', $visitor));
+  }
+
+  /**
+   * Tests that only menu administrators can view custom menu link entities.
+   */
+  public function testViewLink(): void {
+    $this->assertTrue($this->link->access('view', $this->createUser(['administer menu'])));
+    $this->assertFalse($this->link->access('view', $this->createUser()));
+  }
+
+  /**
+   * Tests that editing a link requires access to the page it goes to.
+   */
+  public function testEditLinkToRestrictedPage(): void {
+    $this->assertFalse($this->link->access('update', $this->createUser(['administer menu'])));
+    $this->assertTrue($this->link->access('update', $this->createUser([
+      'administer menu',
+      'administer site configuration',
+    ])));
   }
 
 }
