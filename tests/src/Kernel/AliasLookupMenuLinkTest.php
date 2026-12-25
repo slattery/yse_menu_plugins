@@ -134,6 +134,29 @@ class AliasLookupMenuLinkTest extends KernelTestBase {
   }
 
   /**
+   * Tests a page whose address is too short to hold a year.
+   */
+  public function testPageWithShortAddress(): void {
+    $this->assertSame('/canopy/', $this->getLinkUrl('/canopy', '/canopy/{pub_year}')->toString());
+  }
+
+  /**
+   * Tests that the query string of the page is not taken as part of the year.
+   */
+  public function testPageWithQueryString(): void {
+    $this->assertSame('/canopy/2024', $this->getLinkUrl('/canopy/2024?page=1', '/canopy/{pub_year}')->toString());
+  }
+
+  /**
+   * Tests that placeholders without a value are left empty.
+   */
+  public function testPlaceholderWithoutValue(): void {
+    $unknown = ['parameters' => ['pub_year' => ['unknown' => 2]]];
+    $this->assertSame('/canopy/', $this->getLinkUrl('/canopy/2024', '/canopy/{pub_year}', $unknown)->toString());
+    $this->assertSame('/canopy/', $this->getLinkUrl('/canopy/2024', '/canopy/{pub_year}', [])->toString());
+  }
+
+  /**
    * Tests the link text.
    */
   public function testTitle(): void {

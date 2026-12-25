@@ -7,26 +7,22 @@ use Drupal\Core\Menu\StaticMenuLinkOverridesInterface;
 use Drupal\Core\Url;
 use Drupal\path_alias\AliasManagerInterface;
 use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\Route;
 
 # route_name - used for internal links. The route name that the link points to. If this is not set, the url key must be set.
 
 class AliasLookupMenuLink extends MenuLinkDefault {
-  protected $configuration;
-  protected $pluginId;
-  protected $pluginDefinition;
-  protected $staticOverride;
-  protected $alias_options;
-  protected $aliasManager;
 
-
-  public function __construct(array $configuration, $plugin_id, $plugin_definition, StaticMenuLinkOverridesInterface $static_override, AliasManagerInterface $alias_manager) {
-    parent::__construct($configuration, $plugin_id, $plugin_definition, $static_override, $alias_manager);
-    $this->configuration = $configuration;
-    $this->pluginId = $plugin_id;
-    $this->pluginDefinition = $plugin_definition;
-    $this->staticOverride = $static_override;
-    $this->aliasManager = $alias_manager;
+  public function __construct(
+    array $configuration,
+    $plugin_id,
+    $plugin_definition,
+    StaticMenuLinkOverridesInterface $static_override,
+    protected AliasManagerInterface $aliasManager,
+    protected RequestStack $requestStack,
+  ) {
+    parent::__construct($configuration, $plugin_id, $plugin_definition, $static_override);
   }
 
   public static function create(ContainerInterface $container, array $configuration, $plugin_id, $plugin_definition) {
@@ -35,7 +31,8 @@ class AliasLookupMenuLink extends MenuLinkDefault {
       $plugin_id,
       $plugin_definition,
       $container->get('menu_link.static.overrides'),
-      $container->get('path_alias.manager')
+      $container->get('path_alias.manager'),
+      $container->get('request_stack'),
     );
   }
 
@@ -90,24 +87,18 @@ class AliasLookupMenuLink extends MenuLinkDefault {
       // now
       $funct = key($funcpair);
       $value = $funcpair[$funct];
-      switch ($funct) {
-        case 'uri_segment':
-          $parampair = $this->setParametersByUri($param, $value);
-          $reformed[$param] = $parampair[$param];
-        case 'field_value':
-          //\Drupal::messenger()->addMessage($this->t('no func yet for param %p', ['%p' => $funct]));
-          break;
-        default:
-          //report no match
-          //\Drupal::messenger()->addMessage($this->t('no_match for param %p', ['%p' => $funct]));
-          return FALSE;
+      // Placeholders with any other action are left empty.
+      if ($funct === 'uri_segment') {
+        $parampair = $this->setParametersByUri($param, $value);
+        $reformed[$param] = $parampair[$param];
       }
     }
     return $reformed;
   }
   protected function setParametersByUri($param, $idx, $pairs = []) {
-    $segments = array_filter(explode('/', \Drupal::request()->getRequestUri()));
-    if (!empty($segments) && $segments[$idx]) {
+    // The path leaves out the query string.
+    $segments = explode('/', $this->requestStack->getCurrentRequest()->getPathInfo());
+    if (!empty($segments[$idx])) {
       #'2023', fit that into _path via Route and getNidFromAlias()
       $pairs[$param] = $segments[$idx];
       return $pairs;
@@ -129,9 +120,6 @@ class AliasLookupMenuLink extends MenuLinkDefault {
     return $path;
   }
 
-  protected function assembleAliasByFieldValue() {
-    // no-op rn
-  }
   protected function getInternalPathFromRoute(string $name, Route $route, array $parameters = [], array &$query_params = []) {
     $compiledRoute = $route->compile();
     return $this->generateInternalPath($compiledRoute->getVariables(), $compiledRoute->getTokens(), $parameters);
@@ -144,7 +132,7 @@ class AliasLookupMenuLink extends MenuLinkDefault {
     $swaptokens = $tokens;
     foreach ($swaptokens as $token) {
       if ('variable' === $token[0]) {
-        $url = $token[1] . $parameters[$token[3]] . $url;
+        $url = $token[1] . ($parameters[$token[3]] ?? '') . $url;
       }
       else {
         // Static text
